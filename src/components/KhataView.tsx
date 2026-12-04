@@ -58,7 +58,7 @@ export default function KhataView({ bills, t, onMarkPaid, onDelete }: Props) {
           <div className="px-4 py-2 border-t border-slate-100 flex items-center justify-end gap-1">
             <button
               onClick={() => onMarkPaid(bill.id)}
-              className="flex items-center gap-1 text-xs text-emerald-600 hover:bg-emerald-50 px-2.5 py-1.5 rounded-lg font-medium"
+              className="flex items-center gap-1 text-xs bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded-lg font-medium"
             >
               <BadgeCheck size={14} /> {t.markPaid}
             </button>

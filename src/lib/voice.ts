@@ -98,8 +98,8 @@ export function parseVoiceItem(text: string): ParsedItem | null {
   // Strip currency words/symbols
   t = t.replace(/रुपये|रुपए|रु\.?|rupaye|rupay|rupees?|rs\.?|₹/gi, ' ');
   // Strip filler words
-  t = t.replace(/\b(ka|ki|ke|ka\u093c|of|for|per|the|a|an|please|hai|hain|ha\u093c)\b/gi, ' ');
-  t = t.replace(/\b(का|की|के|है|हैं|की\s*कीमत|दाम|मूल्य)\b/g, ' ');
+  t = t.replace(/\b(ka|ki|ke|ka\u093c|liye|of|for|per|the|a|an|please|hai|hain|ha\u093c)\b/gi, ' ');
+  t = t.replace(/\b(का|की|के|है|हैं|के\s*लिए|की\s*कीमत|दाम|मूल्य)\b/g, ' ');
   t = t.replace(/[,\u0964\u0965!।]/g, ' ');
 
   // Find all numbers (digits) in the string
@@ -223,8 +223,8 @@ const UDHAAR_WORDS =
   /(\budhaar\b|\budhar\b|\bcredit\b|\bbaaki\b|\bbaqaya\b|उधार|उधार\s*खाता|बाकी|बाक़ी|बकाया)/gi;
 
 const NAME_STOP = new Set([
-  'ke', 'ki', 'ka', 'ko', 'ne', 'naam', 'par', 'pe', 'mein', 'me',
-  'के', 'की', 'का', 'को', 'ने', 'नाम', 'पर', 'पे', 'में',
+  'ke', 'ki', 'ka', 'ko', 'ne', 'naam', 'par', 'pe', 'mein', 'me', 'liye', 'for',
+  'के', 'की', 'का', 'को', 'ने', 'नाम', 'पर', 'पे', 'में', 'लिए',
   'rs', 'rupee', 'rupees', 'rupaye', 'रुपये', 'रुपए',
   'udhaar', 'udhar', 'credit', 'baaki', 'baqaya', 'उधार', 'बाकी', 'बाक़ी', 'बकाया',
   'hundred', 'सौ', 'paisa', 'paise',
@@ -276,17 +276,18 @@ export function detectUdhaar(text: string): UdhaarMatch | null {
     itemText = itemText.replace(new RegExp(customerName, 'gi'), ' ');
   }
   // Only treat it as a real item if actual item words remain (not just
-  // numbers/fillers like "ke 250" — those are the amount-only udhaar case).
+  // numbers/fillers like "ke 250 rupaye" — those are the amount-only udhaar case).
   let item: ParsedItem | null = null;
   if (/\p{L}/u.test(itemText)) {
     const parsed = parseVoiceItem(itemText);
-    if (
-      parsed &&
-      /\p{L}/u.test(parsed.name) &&
-      !NAME_STOP.has(parsed.name.toLowerCase()) &&
-      !/^\d+(\.\d+)?$/.test(parsed.name)
-    ) {
-      item = parsed;
+    if (parsed) {
+      // Drop leftover filler/number tokens from the name, then re-check
+      const meaningful = parsed.name
+        .split(/\s+/)
+        .filter((w) => w && !NAME_STOP.has(w.toLowerCase()) && !/^\d+(\.\d+)?$/.test(w));
+      if (meaningful.length > 0 && parsed.price > 0) {
+        item = { ...parsed, name: meaningful.join(' ') };
+      }
     }
   }
 
