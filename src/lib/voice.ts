@@ -96,7 +96,7 @@ export function parseVoiceItem(text: string): ParsedItem | null {
   if (!t) return null;
 
   // Strip currency words/symbols
-  t = t.replace(/रुपये|रु\.?|rupees?|rs\.?|₹/gi, ' ');
+  t = t.replace(/रुपये|रुपए|रु\.?|rupaye|rupay|rupees?|rs\.?|₹/gi, ' ');
   // Strip filler words
   t = t.replace(/\b(ka|ki|ke|ka\u093c|of|for|per|the|a|an|please|hai|hain|ha\u093c)\b/gi, ' ');
   t = t.replace(/\b(का|की|के|है|हैं|की\s*कीमत|दाम|मूल्य)\b/g, ' ');
@@ -210,15 +210,20 @@ interface BillItemLike {
 
 export interface UdhaarMatch {
   customerName: string | null;
+  /** Item parsed from the spoken text, if any (e.g. "2 kilo chini 90 rupaye udhaar"). */
+  item: ParsedItem | null;
+  /** Amount-only udhaar (e.g. "Ramesh ke 250 rupaye udhaar") → add a generic line item. */
+  amount: number | null;
 }
 
 // Detect udhaar (credit) words and capture the customer name from phrases like
-// "Ramesh ke 250 rupaye udhaar" / "रमेश को उधार" / "250 baaki Suresh".
+// "Ramesh ke 250 rupaye udhaar" / "Suresh 2 kilo chini 90 rupaye udhaar" /
+// "रमेश को उधार" / "250 baaki Suresh".
 const UDHAAR_WORDS =
   /(\budhaar\b|\budhar\b|\bcredit\b|\bbaaki\b|\bbaqaya\b|उधार|उधार\s*खाता|बाकी|बाक़ी|बकाया)/gi;
 
 const NAME_STOP = new Set([
-  'ke', 'ki', 'ka', 'ko', 'ne', 'ka', 'naam', 'par', 'pe', 'mein', 'me',
+  'ke', 'ki', 'ka', 'ko', 'ne', 'naam', 'par', 'pe', 'mein', 'me',
   'के', 'की', 'का', 'को', 'ने', 'नाम', 'पर', 'पे', 'में',
   'rs', 'rupee', 'rupees', 'rupaye', 'रुपये', 'रुपए',
   'udhaar', 'udhar', 'credit', 'baaki', 'baqaya', 'उधार', 'बाकी', 'बाक़ी', 'बकाया',
@@ -228,27 +233,64 @@ const NAME_STOP = new Set([
 const DIGIT_RE = /\d+(?:\.\d+)?/g;
 
 // Returns the most likely customer name (may be null if the phrase only
-// contains the udhaar keyword), or null if no udhaar word was found.
+// contains the udhaar keyword), plus any item/amount parsed from the phrase.
 export function detectUdhaar(text: string): UdhaarMatch | null {
-  const match = text.match(UDHAAR_WORDS);
-  if (!match) return null;
+  if (!UDHAAR_WORDS.test(text)) return null;
+  UDHAAR_WORDS.lastIndex = 0; // reset the /g flag's state for reuse
 
-  // Remove udhaar words, currency, and punctuation, then look for the name
+  // Capture the amount before stripping it, for the amount-only case
+  const digitMatches = text.match(DIGIT_RE);
+  const amount =
+    digitMatches && digitMatches.length > 0
+      ? parseFloat(digitMatches[digitMatches.length - 1])
+      : null;
+
+  // Remove udhaar words and currency, then look for the name
   const cleaned = text
     .replace(UDHAAR_WORDS, ' ')
     .replace(/रुपये|रु\.?|rupees?|rs\.?|₹/gi, ' ')
-    .replace(DIGIT_RE, ' ')
     .replace(/[,\u0964\u0965!।?]/g, ' ');
 
-  const candidates = cleaned
-    .split(/\s+/)
-    .map((w) => w.trim())
-    .filter((w) => w.length > 1 && !NAME_STOP.has(w.toLowerCase()));
+  // Customer name = the word before "ke"/"ka"/"ko", or the first candidate word
+  let customerName: string | null = null;
+  const beforePostposition = cleaned.match(
+    /(\p{L}+)\s+(?:ke|ka|ki|ko|ne|\u0915\u0947|\u0915\u093e|\u0915\u0940|\u0915\u094b|\u0928\u0947)\b/iu
+  );
+  if (beforePostposition) {
+    customerName = beforePostposition[1];
+  } else {
+    const words = cleaned
+      .split(/\s+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length > 1 && !NAME_STOP.has(w.toLowerCase()) && !/^\d+(\.\d+)?$/.test(w));
+    customerName = words.length > 0 ? words[0] : null;
+  }
+  if (customerName) {
+    customerName = customerName.trim();
+    if (NAME_STOP.has(customerName.toLowerCase())) customerName = null;
+  }
 
-  // Prefer the first candidate run as the customer name
-  const name = candidates.length > 0 ? candidates.join(' ') : null;
+  // Item text = whatever remains after removing the customer name
+  let itemText = cleaned;
+  if (customerName) {
+    itemText = itemText.replace(new RegExp(customerName, 'gi'), ' ');
+  }
+  // Only treat it as a real item if actual item words remain (not just
+  // numbers/fillers like "ke 250" — those are the amount-only udhaar case).
+  let item: ParsedItem | null = null;
+  if (/\p{L}/u.test(itemText)) {
+    const parsed = parseVoiceItem(itemText);
+    if (
+      parsed &&
+      /\p{L}/u.test(parsed.name) &&
+      !NAME_STOP.has(parsed.name.toLowerCase()) &&
+      !/^\d+(\.\d+)?$/.test(parsed.name)
+    ) {
+      item = parsed;
+    }
+  }
 
-  return { customerName: name };
+  return { customerName, item, amount };
 }
 
 // Convert a number to Hindi words for the voice readout of the total.

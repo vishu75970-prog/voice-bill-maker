@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Mic, MicOff, Plus, Trash2, Save, Receipt, History, X, Store, Share2, Volume2, NotebookPen,
+  Mic, MicOff, Plus, Trash2, Save, Receipt, History, X, Store, Share2, Volume2,
 } from 'lucide-react';
 import { supabase, type Bill, type BillItem, type PaymentMode } from '@/lib/supabase';
 import { STR, type Lang, type Strings } from '@/lib/strings';
@@ -80,6 +80,13 @@ export default function App() {
       if (udhaar) {
         setPaymentMode('udhaar');
         if (udhaar.customerName) setCustomerName(udhaar.customerName);
+        if (udhaar.item) {
+          // e.g. "Suresh 2 kilo chini 90 rupaye udhaar" → add the real item
+          addItem({ name: udhaar.item.name, price: udhaar.item.price, qty: udhaar.item.qty });
+        } else if (udhaar.amount && udhaar.amount > 0) {
+          // e.g. "Ramesh ke 250 rupaye udhaar" → generic amount-only entry
+          addItem({ name: t.udhaarEntry, price: udhaar.amount, qty: 1 });
+        }
         flash(lang === 'hi'
           ? `उधार: ${udhaar.customerName ?? ''}`
           : `Udhaar: ${udhaar.customerName ?? ''}`);
@@ -95,7 +102,7 @@ export default function App() {
     };
     recognitionRef.current = rec;
     try { rec.start(); } catch { setListening(false); }
-  }, [lang, addItem, t.micUnsupported, t.notUnderstood]);
+  }, [lang, addItem, t.micUnsupported, t.notUnderstood, t.udhaarEntry]);
 
   const stopListening = useCallback(() => {
     const rec = recognitionRef.current;
@@ -258,42 +265,58 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Header */}
       <header className="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200">
-        <div className="max-w-md mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-              <Receipt size={20} />
+        <div className="max-w-md mx-auto px-4 py-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                <Receipt size={20} />
+              </div>
+              <div className="leading-tight">
+                <h1 className="text-base font-bold">{t.appTitle}</h1>
+                <p className="text-[11px] text-slate-500">{t.appSubtitle}</p>
+              </div>
             </div>
-            <div className="leading-tight">
-              <h1 className="text-base font-bold">{t.appTitle}</h1>
-              <p className="text-[11px] text-slate-500">{t.appSubtitle}</p>
+            <div className="flex items-center gap-1.5">
+              <LangToggle lang={lang} setLang={setLang} />
+              <button
+                onClick={() => setView(view === 'history' ? 'bill' : 'history')}
+                className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
+                aria-label={t.history}
+              >
+                {view === 'history' ? <X size={20} /> : <History size={20} />}
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <LangToggle lang={lang} setLang={setLang} />
+          {/* Tabs: New Bill | Udhaar Khata */}
+          <div className="flex gap-1 mt-3 bg-slate-100 rounded-xl p-1">
             <button
-              onClick={() => setView(view === 'history' ? 'bill' : 'history')}
-              className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
-              aria-label={t.history}
+              onClick={() => setView('bill')}
+              className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                view !== 'khata'
+                  ? 'bg-white text-slate-800 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
             >
-              {view === 'history' ? <X size={20} /> : <History size={20} />}
+              {t.newBill}
             </button>
             <button
-              onClick={() => setView(view === 'khata' ? 'bill' : 'khata')}
-              className={`relative p-2 rounded-lg hover:bg-slate-100 ${
-                view === 'khata' ? 'text-emerald-600' : 'text-slate-600'
+              onClick={() => setView('khata')}
+              className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                view === 'khata'
+                  ? 'bg-white text-amber-700 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700'
               }`}
-              aria-label={t.khata}
             >
-              <NotebookPen size={20} />
+              {t.khata}
               {pendingUdhaarCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
                   {pendingUdhaarCount}
                 </span>
               )}
             </button>
           </div>
-          </div>
-        </header>
+        </div>
+      </header>
 
       <main className="max-w-md mx-auto px-4 py-4 pb-32">
         {view === 'history' && (
@@ -388,7 +411,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Payment mode + udhaar section */}
+            {/* Payment mode + customer name section */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
               <div className="flex items-center gap-2">
                 <button
@@ -412,19 +435,26 @@ export default function App() {
                   {t.paymentUdhaar}
                 </button>
               </div>
-              {paymentMode === 'udhaar' && (
-                <div className="mt-3">
-                  <label className="block text-xs font-medium text-slate-500 mb-1">
-                    {t.customerNameLabel}
-                  </label>
-                  <input
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-amber-200 bg-amber-50 focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none text-sm"
-                    placeholder={t.customerNamePh}
-                  />
-                </div>
-              )}
+              <div className="mt-3">
+                <label
+                  className={`flex items-center gap-1 text-xs font-medium mb-1 ${
+                    paymentMode === 'udhaar' ? 'text-amber-600' : 'text-slate-500'
+                  }`}
+                >
+                  {t.customerNameLabel}
+                  {paymentMode === 'udhaar' && <span className="text-red-500">*</span>}
+                </label>
+                <input
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition-colors ${
+                    paymentMode === 'udhaar'
+                      ? 'border-amber-300 bg-amber-50 focus:border-amber-500 focus:ring-2 focus:ring-amber-100'
+                      : 'border-slate-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
+                  }`}
+                  placeholder={t.customerNamePh}
+                />
+              </div>
             </div>
 
             {/* Items list */}
