@@ -158,24 +158,97 @@ export function formatCurrency(n: number): string {
   }).format(n);
 }
 
-// Build a plain-text bill suitable for WhatsApp sharing
-export function buildBillText(shopName: string, items: BillItemLike[], total: number): string {
-  const lines = items.map(
-    (it) => `• ${it.name} × ${it.qty} = ${formatCurrency(it.price * it.qty)}`
-  );
-  return [
-    `*${shopName}*`,
-    '------------------------',
+// Build a plain-text receipt suitable for WhatsApp sharing
+export function buildBillText(
+  shopName: string,
+  items: BillItemLike[],
+  total: number,
+  lang: 'hi' | 'en' = 'en',
+  opts: { customerName?: string | null; date?: Date; paymentMode?: 'cash' | 'udhaar' } = {}
+): string {
+  const date = opts.date ?? new Date();
+  const locale = lang === 'hi' ? 'hi-IN' : 'en-IN';
+  const dateStr = date.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timeStr = date.toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const header =
+    lang === 'hi'
+      ? ['🧾 *बिल*', `🏪 ${shopName}`, `📅 ${dateStr} ${timeStr}`]
+      : ['🧾 *Bill*', `🏪 ${shopName}`, `📅 ${dateStr} ${timeStr}`];
+  const itemHeader = lang === 'hi' ? ['*आइटम*   मात्रा   राशि'] : ['*Item*   Qty   Amount'];
+  const lines = items.map((it) => `• ${it.name} × ${it.qty} = ${formatCurrency(it.price * it.qty)}`);
+  const totalLabel = lang === 'hi' ? 'कुल' : 'Grand Total';
+  const out = [
+    ...header,
+    '━━━━━━━━━━━━━━━',
+    ...itemHeader,
     ...lines,
-    '------------------------',
-    `*Total: ${formatCurrency(total)}*`,
-  ].join('\n');
+    '━━━━━━━━━━━━━━━',
+    `*${totalLabel}: ${formatCurrency(total)}*`,
+  ];
+  if (opts.customerName) {
+    out.push(lang === 'hi' ? `👤 ग्राहक: ${opts.customerName}` : `👤 Customer: ${opts.customerName}`);
+  }
+  if (opts.paymentMode === 'udhaar') {
+    out.push(lang === 'hi' ? '💳 भुगतान: उधार' : '💳 Payment: Udhaar (Credit)');
+  }
+  out.push(lang === 'hi' ? 'धन्यवाद! 🙏' : 'Thank you! 🙏');
+  return out.join('\n');
 }
 
 interface BillItemLike {
   name: string;
   price: number;
   qty: number;
+}
+
+export interface UdhaarMatch {
+  customerName: string | null;
+}
+
+// Detect udhaar (credit) words and capture the customer name from phrases like
+// "Ramesh ke 250 rupaye udhaar" / "रमेश को उधार" / "250 baaki Suresh".
+const UDHAAR_WORDS =
+  /(\budhaar\b|\budhar\b|\bcredit\b|\bbaaki\b|\bbaqaya\b|उधार|उधार\s*खाता|बाकी|बाक़ी|बकाया)/gi;
+
+const NAME_STOP = new Set([
+  'ke', 'ki', 'ka', 'ko', 'ne', 'ka', 'naam', 'par', 'pe', 'mein', 'me',
+  'के', 'की', 'का', 'को', 'ने', 'नाम', 'पर', 'पे', 'में',
+  'rs', 'rupee', 'rupees', 'rupaye', 'रुपये', 'रुपए',
+  'udhaar', 'udhar', 'credit', 'baaki', 'baqaya', 'उधार', 'बाकी', 'बाक़ी', 'बकाया',
+  'hundred', 'सौ', 'paisa', 'paise',
+]);
+
+const DIGIT_RE = /\d+(?:\.\d+)?/g;
+
+// Returns the most likely customer name (may be null if the phrase only
+// contains the udhaar keyword), or null if no udhaar word was found.
+export function detectUdhaar(text: string): UdhaarMatch | null {
+  const match = text.match(UDHAAR_WORDS);
+  if (!match) return null;
+
+  // Remove udhaar words, currency, and punctuation, then look for the name
+  const cleaned = text
+    .replace(UDHAAR_WORDS, ' ')
+    .replace(/रुपये|रु\.?|rupees?|rs\.?|₹/gi, ' ')
+    .replace(DIGIT_RE, ' ')
+    .replace(/[,\u0964\u0965!।?]/g, ' ');
+
+  const candidates = cleaned
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length > 1 && !NAME_STOP.has(w.toLowerCase()));
+
+  // Prefer the first candidate run as the customer name
+  const name = candidates.length > 0 ? candidates.join(' ') : null;
+
+  return { customerName: name };
 }
 
 // Convert a number to Hindi words for the voice readout of the total.

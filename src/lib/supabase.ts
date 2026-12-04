@@ -11,11 +11,16 @@ export interface BillItem {
   qty: number;
 }
 
+export type PaymentMode = 'cash' | 'udhaar';
+
 export interface Bill {
   id: string;
   shop_name: string;
   items: BillItem[];
   total: number;
   language: 'hi' | 'en';
+  payment_mode: PaymentMode;
+  customer_name: string | null;
+  paid_at: string | null;
   created_at: string;
 }
